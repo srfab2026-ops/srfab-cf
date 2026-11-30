@@ -79,6 +79,7 @@ function cleanConfig(c) {
   return {
     shop: str(c.shop, 80), upi: str(c.upi, 80), gst: str(c.gst, 20), addr: str(c.addr, 200),
     phone: str(c.phone, 20), link: str(c.link, 300),
+    img: typeof c.img === "string" && c.img.startsWith("data:image/") && c.img.length <= 250000 ? c.img : "",
     cloths: (Array.isArray(c.cloths) ? c.cloths : []).slice(0, 300)
       .map((x) => ({ n: str(x.n, 60), p: Number(x.p) || 0 })).filter((x) => x.n && x.p > 0),
   };
