@@ -329,8 +329,8 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
     <input class="small" id="gst" placeholder="22AAAAA0000A1Z5" maxlength="15" autocapitalize="characters" autocomplete="off">
     <label style="margin-top:12px">Shop address (printed on bills)</label>
     <input class="small" id="addr" autocomplete="off" placeholder="Shop address">
-    <label style="margin-top:12px">Shop phone (optional)</label>
-    <input class="small" id="sphone" type="tel" autocomplete="off" placeholder="Phone number">
+    <label style="margin-top:12px">Store phone number (printed on every bill)</label>
+    <input class="small" id="sphone" type="tel" inputmode="tel" autocomplete="off" placeholder="e.g. 9876543210">
     <label style="margin-top:12px">Shop link for WhatsApp bill (optional)</label>
     <input class="small" id="link" type="url" autocomplete="off" placeholder="https://… (Instagram, Google Maps, website)">
     <label style="margin-top:12px">Glass effects (this phone)</label>
@@ -686,7 +686,7 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
     '.r'+n+' .inv-f{margin-top:12px!important;font-size:11px!important}</style>'}
   var lastDoc='';
   function printBill(list,sb,dp,tot,when,cn,method,extra,no){
-    var d=new Date(when||Date.now()),H=recCss()+'<div class="inv'+paperCls()+'"><div class="inv-top"><div><img src="'+LOGO+'" style="width:64px;height:64px;border-radius:50%;float:left;margin-right:12px"><div class="pr-h">'+esc(S.shop||'Shop')+'</div>'+((S.addr||S.phone)?'<div class="inv-g">'+esc(S.addr||'')+(S.phone?(S.addr?' | ':'')+'Ph: '+esc(S.phone):'')+'</div>':'')+(S.gst?'<div class="inv-g">GSTIN: '+esc(S.gst)+'</div>':'')+'</div><div class="inv-meta"><b>BILL'+(no?' No. '+pad(no):'')+'</b><br>'+d.toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})+'<br>'+d.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})+'</div></div>';
+    var d=new Date(when||Date.now()),H=recCss()+'<div class="inv'+paperCls()+'"><div class="inv-top"><div><img src="'+LOGO+'" style="width:64px;height:64px;border-radius:50%;float:left;margin-right:12px"><div class="pr-h">'+esc(S.shop||'Shop')+'</div>'+(S.addr?'<div class="inv-g">'+esc(S.addr)+'</div>':'')+(S.phone?'<div class="inv-g" style="font-size:14px;color:#000;margin-top:2px">Phone: <b>'+esc(S.phone)+'</b></div>':'')+(S.gst?'<div class="inv-g">GSTIN: '+esc(S.gst)+'</div>':'')+'</div><div class="inv-meta"><b>BILL'+(no?' No. '+pad(no):'')+'</b><br>'+d.toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})+'<br>'+d.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})+'</div></div>';
     if(cn)H+='<div class="inv-cust">Customer: <b>'+esc(cn)+'</b></div>';
     H+='<table class="inv-t"><thead><tr><th>#</th><th>Item</th><th class="r">Length (m)</th><th class="r">Rate (₹/m)</th><th class="r">Amount</th></tr></thead><tbody>';
     list.forEach(function(x,i){H+='<tr><td>'+(i+1)+'</td><td>'+esc(x.n||'Cloth')+'</td><td class="r">'+x.l.toFixed(2)+'</td><td class="r">'+x.r+'</td><td class="r">'+inr(x.a)+'</td></tr>'});
@@ -695,7 +695,7 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
     H+='<tr class="pr-t"><td>Total</td><td class="r">'+inr(tot)+'</td></tr>';
     if(method)H+='<tr><td>Paid by</td><td class="r">'+esc(method)+'</td></tr>';
     if(extra)H+=extra;
-    H+='</table><div class="inv-f">Thank you for shopping with us!</div></div>';
+    H+='</table><div class="inv-f">Thank you for shopping with us!'+(S.phone?'<br>For any query call <b>'+esc(S.phone)+'</b>':'')+'</div></div>';
     if(window.top===window){$('printArea').innerHTML=H;window.print();return}
     lastDoc='<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bill – '+esc(S.shop||'Shop')+'</title><style>'+INV_CSS+'</style></head><body><div class="bar"><button onclick="window.print()">🖨️ Print</button></div>'+H+'<script>window.onload=function(){setTimeout(function(){try{window.print()}catch(e){}},400)}<\/script></body></html>';
     var w=null;try{w=window.open('','_blank')}catch(e){w=null}
