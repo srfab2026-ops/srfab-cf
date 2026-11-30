@@ -335,7 +335,9 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
     <input class="small" id="link" type="url" autocomplete="off" placeholder="https://… (Instagram, Google Maps, website)">
     <label style="margin-top:12px">Picture at the bottom of the bill (store photo or logo)</label>
     <input class="small" type="file" id="fimg" accept="image/*">
-    <div class="mute" id="fMsg" style="margin-top:6px">It is resized automatically for a clear print. Press Save after choosing.</div>
+    <div class="mute" id="fMsg" style="margin-top:6px">It is resized automatically for a clear print and saved as soon as you choose it.</div>
+    <label style="margin-top:12px">Picture size on the bill (this phone)</label>
+    <select id="fSize"><option value="s">Small</option><option value="m">Medium</option><option value="l">Large</option></select>
     <img id="fPrev" alt="Bill picture" style="display:none;max-width:100%;border-radius:12px;margin-top:8px">
     <div class="actions"><button class="ghost" id="fDel" hidden><i class="bi">🗑️</i><b>Remove picture</b></button></div>
     <label style="margin-top:12px">Glass effects (this phone)</label>
@@ -677,7 +679,7 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
     return '<style>@page{size:'+n+'mm auto;margin:2mm}'+
     '.inv.r'+n+'{max-width:none!important;width:'+w+'!important;margin:0 auto!important;padding:0!important;font-size:'+f+'!important;line-height:1.35!important}'+
     '.r'+n+' .inv-top{display:block!important;border-bottom:1px dashed #000!important;padding-bottom:6px!important;margin-bottom:8px!important;overflow:hidden}'+
-    '.r'+n+' .inv-top img{float:none!important;display:block!important;margin:0 auto 4px!important;width:44px!important;height:44px!important}'+'.r'+n+' .inv-img img{width:100%!important}'+
+    '.r'+n+' .inv-top img{float:none!important;display:block!important;margin:0 auto 4px!important;width:44px!important;height:44px!important}'+'.r'+n+' .inv-img img{width:'+({s:'25mm',m:'40mm',l:'100%'}[S.footSize||'s'])+'!important}'+
     '.r'+n+' .pr-h{font-size:17px!important;text-align:center!important;letter-spacing:0!important}'+
     '.r'+n+' .inv-g{font-size:11px!important;text-align:center!important}'+
     '.r'+n+' .inv-meta{text-align:center!important;font-size:'+f+'!important;margin-top:4px!important}'+
@@ -700,8 +702,11 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
     H+='<tr class="pr-t"><td>Total</td><td class="r">'+inr(tot)+'</td></tr>';
     if(method)H+='<tr><td>Paid by</td><td class="r">'+esc(method)+'</td></tr>';
     if(extra)H+=extra;
-    H+='</table><div class="inv-f">Thank you for shopping with us!'+(S.phone?'<br>For any query call <b>'+esc(S.phone)+'</b>':'')+'</div>'+(S.footImg?'<div class="inv-img" style="text-align:center;margin-top:14px"><img src="'+S.footImg+'" alt="" style="display:block;margin:0 auto;width:75%;max-width:100%;height:auto;border-radius:6px"></div>':'')+'</div>';
-    if(window.top===window){$('printArea').innerHTML=H;window.print();return}
+    H+='</table><div class="inv-f">Thank you for shopping with us!'+(S.phone?'<br>For any query call <b>'+esc(S.phone)+'</b>':'')+'</div>'+(S.footImg?'<div class="inv-img" style="text-align:center;margin-top:10px"><img src="'+S.footImg+'" alt="" style="display:block;margin:0 auto;width:'+({s:'3cm',m:'5cm',l:'8cm'}[S.footSize||'s'])+';max-width:100%;height:auto;border-radius:4px"></div>':'')+'</div>';
+    if(window.top===window){$('printArea').innerHTML=H;
+      var pim=[].slice.call($('printArea').querySelectorAll('img'));
+      Promise.race([Promise.all(pim.map(function(i){return i.decode?i.decode().catch(function(){}):Promise.resolve()})),new Promise(function(r){setTimeout(r,1500)})]).then(function(){window.print()});
+      return}
     lastDoc='<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bill – '+esc(S.shop||'Shop')+'</title><style>'+INV_CSS+'</style></head><body><div class="bar"><button onclick="window.print()">🖨️ Print</button></div>'+H+'<script>window.onload=function(){setTimeout(function(){try{window.print()}catch(e){}},400)}<\/script></body></html>';
     var w=null;try{w=window.open('','_blank')}catch(e){w=null}
     if(w&&w.document){w.document.open();w.document.write(lastDoc);w.document.close();return}
@@ -953,7 +958,7 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
     rd.onload=function(){
       var im=new Image();
       im.onload=function(){
-        var out='',w=Math.min(900,im.width),q=.88,t;
+        var out='',w=Math.min(500,im.width),q=.9,t;
         for(t=0;t<5;t++){
           var h=Math.round(im.height*w/im.width),c=document.createElement('canvas');c.width=w;c.height=h;
           var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,h);x.drawImage(im,0,0,w,h);
@@ -961,12 +966,13 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
           if(out.length<=200000)break;
           w=Math.round(w*.8);q=Math.max(.6,q-.06)}
         if(out.length>200000){$('fMsg').textContent='This picture is too detailed. Try a simpler or smaller one.';return}
-        S.footImg=out;fShow();
-        $('fMsg').textContent='Picture ready. Press Save to keep it.'};
+        S.footImg=out;fShow();save();pushCfg();
+        $('fMsg').textContent='Picture saved ✓ It will print at the bottom of every bill.'};
       im.onerror=function(){$('fMsg').textContent='Could not read this picture.'};
       im.src=rd.result};
     rd.readAsDataURL(f)};
-  $('fDel').onclick=function(){S.footImg='';$('fimg').value='';fShow();$('fMsg').textContent='Picture removed. Press Save to keep this change.'};
+  $('fSize').onchange=function(){S.footSize=this.value;save()};
+  $('fDel').onclick=function(){S.footImg='';$('fimg').value='';fShow();save();pushCfg();$('fMsg').textContent='Picture removed.'};
   function csvCell(v){v=String(v==null?'':v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}
   function expLabel(){var n=Object.keys(sel).length;return n?'⬇ Download selected ('+n+')':'⬇ Download Excel'}
   function flash(t){var b=$('expBtn');b.textContent=t;setTimeout(function(){b.textContent=expLabel()},2500)}
@@ -1088,7 +1094,7 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
     catch(e){return e.status===429?null:false}
   }
   function pwUI(){$('pwOld').parentNode.hidden=!pw;$('pwBtn').textContent=pw?'Change password':'Set password'}
-  function openSettings(msg){$('settings').hidden=false;pwUI();$('pwMsg').textContent=msg||'';$('settings').scrollIntoView({block:'start'})}
+  function openSettings(msg){$('settings').hidden=false;fShow();$('fSize').value=S.footSize||'s';pwUI();$('pwMsg').textContent=msg||'';$('settings').scrollIntoView({block:'start'})}
   function askPw(){return new Promise(function(res){mRes=res;$('mPw').type='password';if($('mPw').nextSibling)$('mPw').nextSibling.textContent='Show';$('mPw').value='';$('mMsg').textContent='';$('modal').classList.add('on');setTimeout(function(){$('mPw').focus()},50)})}
   function closeM(ok){$('modal').classList.remove('on');var r=mRes;mRes=null;if(r)r(ok)}
   async function guard(){if(!pw){openSettings('Set a password to use this option.');return false}return askPw()}
@@ -1220,7 +1226,7 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
   function pushBill(h){if(!online||!h)return;track(api('bill',{method:'PUT',body:h})).catch(function(){syncSt('⚠ Bill saved here, but could not sync')})}
   function delBills(ids){if(!online)return;track(api('bill/delete',{method:'POST',body:{ids:ids}})).catch(function(){syncSt('⚠ Could not sync deletion')})}
   function adoptCfg(d){
-    S.shop=d.shop||'SR FAB';S.upi=d.upi||'';S.gst=d.gst||'';if(d.addr!==undefined)S.addr=d.addr;S.phone=d.phone||'';S.link=d.link||'';S.footImg=d.img||'';
+    S.shop=d.shop||'SR FAB';S.upi=d.upi||'';S.gst=d.gst||'';if(d.addr!==undefined)S.addr=d.addr;S.phone=d.phone||'';S.link=d.link||'';S.footImg=d.img||'';fShow();
     cloths=Array.isArray(d.cloths)?d.cloths:[];
     saveCloths(true);save();
     if($('settings').hidden||!$('upi').value){$('shop').value=S.shop;$('upi').value=S.upi;$('gst').value=S.gst||'';$('addr').value=S.addr;$('sphone').value=S.phone;$('link').value=S.link||'';if(S.upi)$('settings').hidden=true}
