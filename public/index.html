@@ -306,6 +306,10 @@ body.lite .dtile:hover,body.lite .dq:hover,body.lite .drow:hover{transform:none}
 /* number boxes: no spinner arrows, and scrolling can never change a value */
 input[type=number]{-moz-appearance:textfield;appearance:textfield}
 input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+
+/* header picture stays on top of the glass rim and is cropped to a round badge */
+header>*{position:relative;z-index:1}
+#hdrLogo{object-fit:cover;background:rgba(255,255,255,.08)}
 </style>
 </head>
 <body class="t-bill">
@@ -947,8 +951,10 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
   document.addEventListener('keydown',function(e){var t=e.target;if(t&&t.tagName==='INPUT'&&t.type==='number'&&(e.key==='ArrowUp'||e.key==='ArrowDown'))e.preventDefault()},true);
 
   /* ---- picture printed at the bottom of every bill ---- */
+  var _hp='';
+  function hdrPic(){var e=$('hdrLogo');if(!e)return;var u=S.footImg||LOGO;if(_hp===u)return;_hp=u;e.onerror=function(){e.onerror=null;_hp=LOGO;e.src=LOGO};e.src=u}
   function fShow(){
-    var p=$('fPrev');if(!p)return;
+    hdrPic();var p=$('fPrev');if(!p)return;
     if(S.footImg){p.src=S.footImg;p.style.display='block';$('fDel').hidden=false}
     else{p.removeAttribute('src');p.style.display='none';$('fDel').hidden=true}}
   $('fimg').onchange=function(){
