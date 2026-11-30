@@ -302,6 +302,10 @@ body.lite .card::before,body.lite header::before,body.lite #nav::before,body.lit
 body.lite button,body.lite button.ghost,body.lite .chip{box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 3px 8px rgba(0,0,0,.25)}
 body.lite #modal,body.lite #modal2,body.lite #dayOv,body.lite #okOv{background:rgba(4,5,14,.9)}
 body.lite .dtile:hover,body.lite .dq:hover,body.lite .drow:hover{transform:none}
+
+/* number boxes: no spinner arrows, and scrolling can never change a value */
+input[type=number]{-moz-appearance:textfield;appearance:textfield}
+input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 </style>
 </head>
 <body class="t-bill">
@@ -928,6 +932,9 @@ body.lite .dtile:hover,body.lite .dq:hover,body.lite .drow:hover{transform:none}
   function applyGlass(){document.body.classList.toggle('lite',glass==='lite')}
   applyGlass();$('glassSel').value=glass;
   $('glassSel').onchange=function(){glass=this.value;try{localStorage.setItem('srfabs_glass',glass)}catch(e){}applyGlass()};
+  /* scrolling or arrow keys must never change a number box */
+  document.addEventListener('wheel',function(e){var t=e.target;if(t&&t.tagName==='INPUT'&&t.type==='number'&&document.activeElement===t)t.blur()},{passive:true,capture:true});
+  document.addEventListener('keydown',function(e){var t=e.target;if(t&&t.tagName==='INPUT'&&t.type==='number'&&(e.key==='ArrowUp'||e.key==='ArrowDown'))e.preventDefault()},true);
   function csvCell(v){v=String(v==null?'':v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}
   function expLabel(){var n=Object.keys(sel).length;return n?'⬇ Download selected ('+n+')':'⬇ Download Excel'}
   function flash(t){var b=$('expBtn');b.textContent=t;setTimeout(function(){b.textContent=expLabel()},2500)}
