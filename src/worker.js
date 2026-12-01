@@ -21,19 +21,30 @@ async function hmac(secret, msg) {
   const k = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return b64u(await crypto.subtle.sign("HMAC", k, enc.encode(msg)));
 }
-async function sign(env) {
-  const p = b64u(enc.encode(JSON.stringify({ exp: Date.now() + 30 * 864e5 })));
+const last10 = (v) => String(v || "").replace(/\D/g, "").slice(-10);
+function users(env) {
+  const list = [{ id: "1", mobile: env.SHOP_MOBILE, pass: env.SHOP_PASSWORD, name: env.USER1_NAME || "Rajendar Dasari" }];
+  if (env.USER2_MOBILE && env.USER2_PASSWORD)
+    list.push({ id: "2", mobile: env.USER2_MOBILE, pass: env.USER2_PASSWORD, name: env.USER2_NAME || "Prashant Tatikonda" });
+  return list;
+}
+async function sign(env, u) {
+  const p = b64u(enc.encode(JSON.stringify({ exp: Date.now() + 30 * 864e5, u: u.id, n: u.name })));
   return p + "." + (await hmac(env.SESSION_SECRET, p));
 }
-async function tokenOk(req, env) {
+async function tokenData(req, env) {
   const t = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
-  if (!t || !env.SESSION_SECRET) return false;
+  if (!t || !env.SESSION_SECRET) return null;
   const [p, m] = t.split(".");
-  if (!p || !m) return false;
-  if (!(await safeEq(await hmac(env.SESSION_SECRET, p), m))) return false;
-  try { return JSON.parse(fromB64u(p)).exp > Date.now(); } catch { return false; }
+  if (!p || !m) return null;
+  if (!(await safeEq(await hmac(env.SESSION_SECRET, p), m))) return null;
+  try { const d = JSON.parse(fromB64u(p)); return d.exp > Date.now() ? d : null; } catch { return null; }
 }
-const passOk = async (env, p) => !!env.SHOP_PASSWORD && (await safeEq(p || "", env.SHOP_PASSWORD));
+const tokenOk = async (req, env) => !!(await tokenData(req, env));
+async function passOk(env, p, uid) {
+  const u = users(env).find((x) => x.id === (uid || "1"));
+  return !!u && !!u.pass && (await safeEq(p || "", u.pass));
+}
 
 /* ---------- small D1 helpers ---------- */
 async function kvGet(env, k) {
@@ -71,7 +82,8 @@ function cleanBill(b) {
     })),
   };
   if (Number(b.no) > 0) o.no = Math.floor(Number(b.no));
-  if (b.x) { o.x = 1; if (b.xt) o.xt = Number(b.xt) || 0; }
+  if (b.by) o.by = str(b.by, 60);
+  if (b.x) { o.x = 1; if (b.xt) o.xt = Number(b.xt) || 0; if (b.xby) o.xby = str(b.xby, 60); }
   return o;
 }
 function cleanConfig(c) {
@@ -187,10 +199,15 @@ async function handle(req, env) {
       if (!env.SESSION_SECRET || !env.SHOP_PASSWORD || !env.SHOP_MOBILE) return json({ error: "Server not set up" }, 500);
       if (await locked(env)) return json({ error: "locked" }, 429);
       const b = await req.json().catch(() => ({}));
-      const mob = String(b.mobile || "").replace(/\D/g, "").slice(-10);
-      const ok = (await safeEq(mob, String(env.SHOP_MOBILE).replace(/\D/g, "").slice(-10))) && (await passOk(env, b.password));
-      await noteTry(env, ok);
-      return ok ? json({ token: await sign(env) }) : json({ error: "bad login" }, 401);
+      const mob = last10(b.mobile);
+      let found = null;
+      for (const u of users(env)) {
+        const mOk = await safeEq(mob, last10(u.mobile));
+        const pOk = await passOk(env, b.password, u.id);
+        if (mOk && pOk && !found) found = u;
+      }
+      await noteTry(env, !!found);
+      return found ? json({ token: await sign(env, found), name: found.name }) : json({ error: "bad login" }, 401);
     }
 
     if (path === "backup" && method === "GET") {
@@ -214,9 +231,14 @@ async function handle(req, env) {
     if (path === "verify" && method === "POST") {
       if (await locked(env)) return json({ error: "locked" }, 429);
       const b = await req.json().catch(() => ({}));
-      const ok = await passOk(env, b.password);
+      const me = await tokenData(req, env);
+      const ok = await passOk(env, b.password, me && me.u);
       await noteTry(env, ok);
       return ok ? json({ ok: true }) : json({ error: "wrong password" }, 403);
+    }
+    if (path === "me" && method === "GET") {
+      const me = await tokenData(req, env);
+      return json({ name: (me && me.n) || users(env)[0].name });
     }
     if (path === "sig" && method === "GET") return json({ ver: (await kvGet(env, "ver")) || "0" });
 
@@ -231,8 +253,20 @@ async function handle(req, env) {
       return json({ ok: true });
     }
     if (path === "bill" && method === "PUT") {
-      const b = cleanBill(await req.json().catch(() => ({})));
+      const raw = await req.json().catch(() => ({}));
+      const b = cleanBill(raw);
       if (!b) return json({ error: "bad bill" }, 400);
+      const me = (await tokenData(req, env)) || {};
+      const meName = me.n || users(env)[0].name;
+      const ex = await env.DB.prepare("SELECT data FROM bills WHERE t=?").bind(b.t).first();
+      const old = ex ? JSON.parse(ex.data) : null;
+      if (raw && raw.imp === true && !old) {
+        if (b.x && !b.xby) b.xby = meName;          // imported file: keep the names it already has
+      } else {
+        delete b.by; delete b.xby;
+        if (old) { if (old.by) b.by = old.by; } else b.by = meName;
+        if (b.x) b.xby = (old && old.x && old.xby) || meName;
+      }
       await env.DB.batch([upsertBill(env, b), bump(env)]);
       return json({ ok: true });
     }
