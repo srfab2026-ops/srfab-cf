@@ -83,6 +83,8 @@ function cleanBill(b) {
   };
   if (Number(b.no) > 0) o.no = Math.floor(Number(b.no));
   if (b.by) o.by = str(b.by, 60);
+  if (Number(b.pe) > 0) o.pe = Math.floor(Number(b.pe));
+  if (Number(b.pu) > 0) { o.pu = Math.floor(Number(b.pu)); o.pv = Math.max(0, Math.round(Number(b.pv) || 0)); }
   if (b.x) { o.x = 1; if (b.xt) o.xt = Number(b.xt) || 0; if (b.xby) o.xby = str(b.xby, 60); }
   return o;
 }
@@ -91,16 +93,33 @@ function cleanConfig(c) {
   return {
     shop: str(c.shop, 80), upi: str(c.upi, 80), gst: str(c.gst, 20), addr: str(c.addr, 200),
     phone: str(c.phone, 20), link: str(c.link, 300),
+    ptsOn: c.ptsOn === "0" ? "0" : "1",
+    ptsRate: Math.max(0, Math.min(100, Number(c.ptsRate) || 0)),
+    ptsVal: Math.max(0.01, Math.min(1000, Number(c.ptsVal) || 1)),
+    ptsMin: Math.max(0, Math.min(100000, Math.floor(Number(c.ptsMin) || 0))),
     img: typeof c.img === "string" && c.img.startsWith("data:image/") && c.img.length <= 250000 ? c.img : "",
     cloths: (Array.isArray(c.cloths) ? c.cloths : []).slice(0, 300)
       .map((x) => ({ n: str(x.n, 60), p: Number(x.p) || 0 })).filter((x) => x.n && x.p > 0),
   };
 }
+function cleanCash(c) {
+  const t = Number(c && c.t), amt = Number(c && c.amt);
+  if (!Number.isFinite(t) || t <= 0 || !Number.isFinite(amt) || amt <= 0 || amt > 10000000) return null;
+  const o = { t, kind: c.kind === "in" ? "in" : "out", cat: str(c.cat, 40), amt: Math.round(amt * 100) / 100, note: str(c.note, 120) };
+  if (c.by) o.by = str(c.by, 60);
+  if (c.x) { o.x = 1; if (c.xt) o.xt = Number(c.xt) || 0; if (c.xby) o.xby = str(c.xby, 60); }
+  return o;
+}
+const upsertCash = (env, c) =>
+  env.DB.prepare("INSERT INTO cash(t,data) VALUES(?,?) ON CONFLICT(t) DO UPDATE SET data=excluded.data").bind(c.t, JSON.stringify(c));
+
 async function collect(env) {
   const ver = (await kvGet(env, "ver")) || "0";
   const cfg = await kvGet(env, "config");
   const { results } = await env.DB.prepare("SELECT data FROM bills ORDER BY t").all();
-  return { ver, cfg, rows: results.map((r) => r.data) };
+  let cashRows = [];
+  try { const r = await env.DB.prepare("SELECT data FROM cash ORDER BY t").all(); cashRows = r.results.map((x) => x.data); } catch { /* cash table not created yet */ }
+  return { ver, cfg, rows: results.map((r) => r.data), cashRows };
 }
 
 /* ---------- PhonePe ---------- */
@@ -216,7 +235,7 @@ async function handle(req, env) {
       if (!viaKey && !(await tokenOk(req, env))) return json({ error: "not allowed" }, 401);
       const c = await collect(env);
       const body = '{"app":"srfab","version":1,"exportedAt":' + JSON.stringify(new Date().toISOString()) +
-        ',"config":' + (c.cfg || "null") + ',"bills":[' + c.rows.join(",") + "]}";
+        ',"config":' + (c.cfg || "null") + ',"bills":[' + c.rows.join(",") + '],"cash":[' + c.cashRows.join(",") + "]}";
       return new Response(body, {
         headers: {
           "content-type": "application/json",
@@ -244,7 +263,7 @@ async function handle(req, env) {
 
     if (path === "data" && method === "GET") {
       const c = await collect(env);
-      return new Response('{"ver":' + JSON.stringify(c.ver) + ',"config":' + (c.cfg || "null") + ',"bills":[' + c.rows.join(",") + "]}",
+      return new Response('{"ver":' + JSON.stringify(c.ver) + ',"config":' + (c.cfg || "null") + ',"bills":[' + c.rows.join(",") + '],"cash":[' + c.cashRows.join(",") + "]}",
         { headers: { "content-type": "application/json", "cache-control": "no-store" } });
     }
     if (path === "config" && method === "PUT") {
@@ -270,6 +289,19 @@ async function handle(req, env) {
       await env.DB.batch([upsertBill(env, b), bump(env)]);
       return json({ ok: true });
     }
+    if (path === "cash" && method === "PUT") {
+      const c = cleanCash(await req.json().catch(() => ({})));
+      if (!c) return json({ error: "bad entry" }, 400);
+      const me = (await tokenData(req, env)) || {};
+      const meName = me.n || users(env)[0].name;
+      const ex = await env.DB.prepare("SELECT data FROM cash WHERE t=?").bind(c.t).first();
+      const old = ex ? JSON.parse(ex.data) : null;
+      delete c.by; delete c.xby;
+      if (old) { if (old.by) c.by = old.by; } else c.by = meName;
+      if (c.x) c.xby = (old && old.x && old.xby) || meName;
+      await env.DB.batch([upsertCash(env, c), bump(env)]);
+      return json({ ok: true });
+    }
     if (path === "bill/delete" && method === "POST") {
       const ids = ((await req.json().catch(() => ({}))).ids || []).map(Number).filter((n) => Number.isFinite(n) && n > 0).slice(0, 500);
       const st = [];
@@ -286,6 +318,7 @@ async function handle(req, env) {
       const st = [];
       let n = 0;
       b.bills.forEach((x) => { const c = cleanBill(x); if (c) { st.push(upsertBill(env, c)); n++; } });
+      (Array.isArray(b.cash) ? b.cash.slice(0, 300) : []).forEach((x) => { const c = cleanCash(x); if (c) { st.push(upsertCash(env, c)); n++; } });
       if (b.config) st.push(kvSet(env, "config", JSON.stringify(cleanConfig(b.config))));
       if (st.length) { st.push(bump(env)); await env.DB.batch(st); }
       return json({ ok: true, bills: n });
