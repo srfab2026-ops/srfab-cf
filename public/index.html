@@ -313,6 +313,10 @@ header>*{position:relative;z-index:1}
 
 .pos{color:#8ff0b0}.neg{color:#ff9a8a}
 #ptsBox input{margin:0}
+
+#dispOv{display:none;position:fixed;inset:0;align-items:center;justify-content:center;padding:16px;z-index:70;background:rgba(0,0,0,.65);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+#dispOv.on{display:flex}
+body.lite #dispOv{background:rgba(4,5,14,.9)}
 </style>
 </head>
 <body class="t-bill">
@@ -349,6 +353,9 @@ header>*{position:relative;z-index:1}
     <select id="fSize"><option value="s">Small</option><option value="m">Medium</option><option value="l">Large</option></select>
     <img id="fPrev" alt="Bill picture" style="display:none;max-width:100%;border-radius:12px;margin-top:8px">
     <div class="actions"><button class="ghost" id="fDel" hidden><i class="bi">🗑️</i><b>Remove picture</b></button></div>
+    <label style="margin-top:16px">📺 Customer screen</label>
+    <div class="mute">Show the bill, total and payment QR on a second phone or tablet facing the customer.</div>
+    <div class="actions"><button class="ghost" id="dispBtn"><i class="bi">📺</i><b>Set up customer screen</b></button></div>
     <label style="margin-top:16px">⭐ Loyalty points</label>
     <select id="ptsOn"><option value="1">On – customers earn and use points</option><option value="0">Off</option></select>
     <label style="margin-top:10px">Points earned on every ₹100 spent</label>
@@ -549,6 +556,19 @@ header>*{position:relative;z-index:1}
   <div class="calc" id="dayDiff"></div>
   <div class="actions"><button class="ghost" id="dayWa"><i class="bi wlogo"></i><b>Share summary</b></button><button id="dayClose"><b>Close</b></button></div>
 </div></div>
+<div id="dispOv"><div class="card" style="width:100%;max-width:380px;margin:0;max-height:90vh;overflow:auto">
+  <h2>📺 Customer screen</h2>
+  <label>Status</label>
+  <select id="dispOnSel"><option value="0">Off</option><option value="1">On – show the bill to the customer</option></select>
+  <div id="dispInfo" style="display:none">
+    <div class="mute" style="margin-top:12px">On the second phone or tablet, open this link or scan the code with its camera:</div>
+    <div class="calc" id="dispLink" style="word-break:break-all;user-select:all;margin-top:8px"></div>
+    <div style="display:flex;justify-content:center;margin:12px 0"><div id="dispQrBox" style="background:#fff;padding:10px;border-radius:12px;display:inline-block"></div></div>
+    <div class="mute">Anyone with this link can see the bill on screen, so keep it for the customer tablet only. Press New code to change it.</div>
+    <div class="actions"><button class="ghost" id="dispOpen"><i class="bi">↗️</i><b>Open on this device</b></button><button class="ghost" id="dispNew"><i class="bi">🔄</i><b>New code</b></button></div>
+  </div>
+  <div class="actions"><button id="dispClose"><b>Close</b></button></div>
+</div></div>
 <div id="modal3"><div class="card center" style="width:100%;max-width:340px;margin:0">
   <div style="font-size:42px;line-height:1.1">⏻</div>
   <h2 style="margin-top:8px">Log out?</h2>
@@ -616,7 +636,7 @@ header>*{position:relative;z-index:1}
     $("brk").textContent=bk.join(" · ");
     ptsUI(pl);
     $("total").textContent=inr(total);
-    gwSchedule();
+    gwSchedule();dispSchedule();
   }
 
   try{hist=JSON.parse(localStorage.getItem('srfabs_hist')||'[]')}catch(e){hist=[]}
@@ -683,7 +703,7 @@ header>*{position:relative;z-index:1}
   $('cust').addEventListener('change',function(){fillFromHist('n');render()});
   $('wa').addEventListener('change',function(){fillFromHist('w');render()});
   function finish(method){
-    var t=total();if(t<=0)return;var pl=ptsPlan();
+    var t=total();if(t<=0)return;var pl=ptsPlan();lastPaid={amt:t,at:Date.now()};
     var c=cur(),list=items.slice();if(c)list.push(c);
     var nb={t:Date.now(),by:ME,no:nextNo(),w:$('wa').value.trim(),m:method,total:t,sub:sub(),d:disc(),c:$('cust').value.trim(),items:list.map(function(x){return {n:x.n||'',l:x.l,r:x.r,a:x.a}})};if(pl.pe>0)nb.pe=pl.pe;if(pl.pu>0){nb.pu=pl.pu;nb.pv=pl.pv}hist.unshift(nb);
     saveHist();pushBill(hist[0]);items=[];$('ptsUse').value='';$('len').value='';$('given').value='';$('disc').value='';$('wa').value='';$('cust').value='';$('len').focus();renderHist();render();showTab('bill');
@@ -1133,6 +1153,36 @@ header>*{position:relative;z-index:1}
     if(e.x){delete e.x;delete e.xt;delete e.xby}else{e.x=1;e.xt=Date.now();e.xby=ME}
     saveCash();pushCash(e);renderCb()});
   $('cbDate').oninput=renderCb;
+
+  /* ---- Customer screen (second phone / tablet facing the customer) ---- */
+  var DISP='',dispOn=false,dispT=null,dispLast='';
+  try{DISP=localStorage.getItem('srfabs_disp')||'';dispOn=localStorage.getItem('srfabs_dispon')==='1'}catch(e){}
+  function dispCode(){var a='abcdefghjkmnpqrstuvwxyz23456789',u=new Uint8Array(8),c='',i;crypto.getRandomValues(u);for(i=0;i<8;i++)c+=a[u[i]%a.length];return c}
+  function dispLink(){return location.origin+'/display.html?c='+DISP}
+  function liveState(){
+    var l=curList(),pl=ptsPlan(),g=gwCur&&gwOrders[gwCur];
+    return {shop:S.shop||'',phone:S.phone||'',mode:document.body.classList.contains('t-cash')?'cash':'upi',
+      items:l.map(function(x){return {n:x.n||'',l:x.l,r:x.r,a:x.a}}),sub:sub(),dp:disc(),pu:pl.pu,pv:pl.pv,total:total(),
+      qr:(g&&g.amt===total()&&!g.done)?g.url:'',paid:lastPaid}}
+  function dispSchedule(){if(!dispOn||!DISP||!online)return;clearTimeout(dispT);dispT=setTimeout(dispPush,600)}
+  function dispPush(){
+    var st=liveState(),sg=JSON.stringify(st);if(sg===dispLast)return;dispLast=sg;
+    api('live',{method:'PUT',body:{code:DISP,s:st}}).catch(function(){dispLast=''})}
+  function dispUI(){
+    $('dispOnSel').value=dispOn?'1':'0';
+    var show=dispOn&&DISP;$('dispInfo').style.display=show?'block':'none';
+    if(show){$('dispLink').textContent=dispLink();$('dispQrBox').innerHTML='';
+      try{new QRCode($('dispQrBox'),{text:dispLink(),width:170,height:170,correctLevel:QRCode.CorrectLevel.M})}catch(e){}}}
+  $('dispBtn').onclick=function(){dispUI();$('dispOv').classList.add('on')};
+  $('dispClose').onclick=function(){$('dispOv').classList.remove('on')};
+  $('dispOnSel').onchange=function(){
+    dispOn=this.value==='1';if(dispOn&&!DISP)DISP=dispCode();
+    try{localStorage.setItem('srfabs_dispon',dispOn?'1':'0');localStorage.setItem('srfabs_disp',DISP)}catch(e){}
+    dispLast='';dispUI();dispSchedule()};
+  $('dispNew').onclick=function(){
+    DISP=dispCode();try{localStorage.setItem('srfabs_disp',DISP)}catch(e){}
+    dispLast='';dispUI();dispSchedule()};
+  $('dispOpen').onclick=function(){window.open(dispLink(),'_blank')};
   function csvCell(v){v=String(v==null?'':v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}
   function expLabel(){var n=Object.keys(sel).length;return n?'⬇ Download selected ('+n+')':'⬇ Download Excel'}
   function flash(t){var b=$('expBtn');b.textContent=t;setTimeout(function(){b.textContent=expLabel()},2500)}
@@ -1232,7 +1282,7 @@ header>*{position:relative;z-index:1}
 
   renderHist();
   var pw={server:1},fails=0,lockUntil=0,mRes=null;
-  var TOK=null,syncT=null,online=false,inflight=0,cfgSig='',histLimit=60,dataSig='',hT=null,lastVer='',ME='',cashb=[];
+  var TOK=null,syncT=null,online=false,inflight=0,cfgSig='',histLimit=60,dataSig='',hT=null,lastVer='',ME='',cashb=[],lastPaid=null;
   try{TOK=localStorage.getItem('srfabs_tok')||sessionStorage.getItem('srfabs_tok');ME=localStorage.getItem('srfabs_user')||sessionStorage.getItem('srfabs_user')||''}catch(e){}
   function showLogin(){$('login').classList.remove('off')}
   async function api(path,opt){
@@ -1445,6 +1495,7 @@ header>*{position:relative;z-index:1}
   $('okOv').onclick=function(){clearTimeout(okT);$('okOv').classList.remove('on')};
   var gwOrders={},gwCur=null,gwDeb=null,gwPollT=null;
   function gwShow(msg){
+    dispSchedule();
     var box=$('gwBox'),t=total(),o=gwCur&&gwOrders[gwCur];
     if(t<1){box.hidden=true;return}
     box.hidden=false;
