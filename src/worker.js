@@ -338,16 +338,31 @@ async function handle(req, env) {
       return json({ ok: true });
     }
     if (path === "cash" && method === "PUT") {
-      const c = cleanCash(await req.json().catch(() => ({})));
+      const rawC = await req.json().catch(() => ({}));
+      const c = cleanCash(rawC);
       if (!c) return json({ error: "bad entry" }, 400);
       const me = (await tokenData(req, env)) || {};
       const meName = me.n || users(env)[0].name;
       const ex = await env.DB.prepare("SELECT data FROM cash WHERE t=?").bind(c.t).first();
       const old = ex ? JSON.parse(ex.data) : null;
-      delete c.by; delete c.xby;
-      if (old) { if (old.by) c.by = old.by; } else c.by = meName;
-      if (c.x) c.xby = (old && old.x && old.xby) || meName;
+      if (rawC && rawC.imp === true && !old) {
+        if (c.x && !c.xby) c.xby = meName;           // imported file: keep the names it already has
+      } else {
+        delete c.by; delete c.xby;
+        if (old) { if (old.by) c.by = old.by; } else c.by = meName;
+        if (c.x) c.xby = (old && old.x && old.xby) || meName;
+      }
       await env.DB.batch([upsertCash(env, c), bump(env)]);
+      return json({ ok: true });
+    }
+    if (path === "cash/delete" && method === "POST") {
+      const ids = ((await req.json().catch(() => ({}))).ids || []).map(Number).filter((n) => Number.isFinite(n) && n > 0).slice(0, 500);
+      const st = [];
+      for (let i = 0; i < ids.length; i += 90) {
+        const part = ids.slice(i, i + 90);
+        st.push(env.DB.prepare("DELETE FROM cash WHERE t IN (" + part.map(() => "?").join(",") + ")").bind(...part));
+      }
+      if (st.length) { st.push(bump(env)); await env.DB.batch(st); }
       return json({ ok: true });
     }
     if (path === "bill/delete" && method === "POST") {
