@@ -254,7 +254,35 @@ async function handle(req, env) {
       return json({ ok: true, ts: o.ts, s: o.s });
     }
 
+    if (path === "livepic" && method === "GET") {
+      const c = (new URL(req.url).searchParams.get("c") || "").toLowerCase();
+      if (!/^[a-z0-9]{6,16}$/.test(c)) return new Response("bad code", { status: 400 });
+      const v = await kvGet(env, "livepic:" + c);
+      if (!v) return new Response("not found", { status: 404 });
+      const m = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(JSON.parse(v).img || "");
+      if (!m) return new Response("bad picture", { status: 404 });
+      const bin = atob(m[2]);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new Response(bytes, { headers: { "content-type": m[1], "cache-control": "public, max-age=86400" } });
+    }
+
     if (!(await tokenOk(req, env))) return json({ error: "login required" }, 401);
+
+    if (path === "livepic" && method === "PUT") {
+      const b = await req.json().catch(() => ({}));
+      const code = String(b.code || "").toLowerCase();
+      if (!/^[a-z0-9]{6,16}$/.test(code)) return json({ error: "bad code" }, 400);
+      const img = String(b.img || "");
+      if (!img) {
+        await env.DB.prepare("DELETE FROM kv WHERE k=?").bind("livepic:" + code).run();
+        return json({ ok: true, v: 0 });
+      }
+      if (img.length > 200000 || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(img)) return json({ error: "bad picture" }, 400);
+      const v = Date.now();
+      await kvSet(env, "livepic:" + code, JSON.stringify({ img, v })).run();
+      return json({ ok: true, v });
+    }
 
     if (path === "live" && method === "PUT") {
       const b = await req.json().catch(() => ({}));
