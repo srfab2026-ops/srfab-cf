@@ -245,7 +245,27 @@ async function handle(req, env) {
       });
     }
 
+    if (path === "live" && method === "GET") {
+      const c = (new URL(req.url).searchParams.get("c") || "").toLowerCase();
+      if (!/^[a-z0-9]{6,16}$/.test(c)) return json({ ok: false }, 400);
+      const v = await kvGet(env, "live:" + c);
+      if (!v) return json({ ok: true, none: true });
+      const o = JSON.parse(v);
+      return json({ ok: true, ts: o.ts, s: o.s });
+    }
+
     if (!(await tokenOk(req, env))) return json({ error: "login required" }, 401);
+
+    if (path === "live" && method === "PUT") {
+      const b = await req.json().catch(() => ({}));
+      const code = String(b.code || "").toLowerCase();
+      if (!/^[a-z0-9]{6,16}$/.test(code)) return json({ error: "bad code" }, 400);
+      const s = b.s && typeof b.s === "object" ? b.s : {};
+      const raw = JSON.stringify(s);
+      if (raw.length > 12000) return json({ error: "too big" }, 413);
+      await kvSet(env, "live:" + code, JSON.stringify({ ts: Date.now(), s })).run();
+      return json({ ok: true });
+    }
 
     if (path === "verify" && method === "POST") {
       if (await locked(env)) return json({ error: "locked" }, 429);
