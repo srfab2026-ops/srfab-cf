@@ -75,12 +75,16 @@ function cleanBill(b) {
   const t = Number(b && b.t), total = Number(b && b.total);
   if (!Number.isFinite(t) || t <= 0 || !Number.isFinite(total) || total <= 0) return null;
   const o = {
-    t, m: b.m === "UPI" ? "UPI" : "Cash", total, sub: Number(b.sub) || total, d: Number(b.d) || 0,
+    t, m: b.m === "UPI" ? "UPI" : b.m === "Split" ? "Split" : "Cash", total, sub: Number(b.sub) || total, d: Number(b.d) || 0,
     c: str(b.c, 80), w: str(b.w, 20),
     items: (Array.isArray(b.items) ? b.items : []).slice(0, 200).map((x) => ({
       n: str(x.n, 80), l: Number(x.l) || 0, r: Number(x.r) || 0, a: Number(x.a) || 0,
     })),
   };
+  if (o.m === "Split") {
+    const cs = Math.round(Number(b.cs) || 0);
+    if (cs >= 1 && cs < total) { o.cs = cs; o.us = Math.round(total - cs); } else o.m = "Cash";
+  }
   if (Number(b.no) > 0) o.no = Math.floor(Number(b.no));
   if (b.by) o.by = str(b.by, 60);
   if (Number(b.pe) > 0) o.pe = Math.floor(Number(b.pe));
