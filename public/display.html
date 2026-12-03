@@ -37,7 +37,8 @@ main[hidden]{display:none}
 #idle img{width:min(16rem,42vmin);height:min(16rem,42vmin);border-radius:50%;box-shadow:0 0 3rem rgba(255,201,40,.35);object-fit:cover}
 .big{font-size:2.4rem;font-weight:800;color:var(--brand);margin:.7rem 0 .2rem;line-height:1.15}
 .sub{font-size:1.25rem;color:var(--mute)}
-#idle.custom img{width:min(34rem,76vmin);height:auto;max-height:52vh;border-radius:1.4rem;object-fit:contain;box-shadow:0 0 2.5rem rgba(255,201,40,.25)}
+#idle.custom img{width:min(34rem,76vmin);height:auto;max-height:52vh;border-radius:0;object-fit:contain;box-shadow:none;filter:drop-shadow(0 0 1.6rem rgba(255,201,40,.3))}
+#idle.custom.round img{width:min(26rem,62vmin);height:min(26rem,62vmin);max-height:none;border-radius:50%;object-fit:cover;filter:none;box-shadow:0 0 3rem rgba(255,201,40,.35)}
 #hint{margin-top:1rem;font-size:.95rem;color:var(--mute);opacity:.8}
 /* the bill */
 #list{flex:1.35;display:flex;flex-direction:column;min-width:0;min-height:0}
@@ -120,11 +121,12 @@ var $=function(i){return document.getElementById(i)};
 var inr=function(n){return '₹'+Number(n||0).toLocaleString('en-IN')};
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 var lastPaid=null,first=true,thanksUntil=0,qrUrl='',qrSide=0,view='',Z=1;
-var picV=-1;
-function setPic(v){
-  v=v||0;if(v===picV)return;picV=v;
-  var u=v?('/api/livepic?c='+encodeURIComponent(CODE)+'&v='+v):'/logo.jpg';
-  $('logo').src=u;$('logo2').src=u;$('idle').className=v?'glass custom':'glass'}
+var picV='';
+function setPic(v,sh){
+  v=v||0;var key=v+'|'+(sh||'');if(key===picV)return;
+  var urlChanged=picV.split('|')[0]!==String(v);picV=key;
+  if(urlChanged){var u=v?('/api/livepic?c='+encodeURIComponent(CODE)+'&v='+v):'/logo.jpg';$('logo').src=u;$('logo2').src=u}
+  $('idle').className=v?('glass custom'+(sh==='round'?' round':'')):'glass'}
 
 /* text size: A- / A+ (remembered on this device) */
 try{Z=parseFloat(localStorage.getItem('srfabs_dz'))||1}catch(e){}
@@ -179,6 +181,7 @@ function render(s){
   if(s.dp>0||s.pv>0)L+='<div><span>Subtotal</span><span>'+inr(s.sub)+'</span></div>';
   if(s.dp>0)L+='<div><span>Discount '+esc(s.dp)+'%</span><span>−'+inr(Math.round(s.sub*s.dp/100))+'</span></div>';
   if(s.pv>0)L+='<div><span>Points used ('+esc(s.pu)+')</span><span>−'+inr(s.pv)+'</span></div>';
+  if(s.split)L+='<div><span>Paid in cash</span><span>'+inr(s.split.cash)+'</span></div><div><span>To pay by UPI</span><span>'+inr(s.split.upi)+'</span></div>';
   $('lines').innerHTML=L;
   $('total').textContent=inr(s.total);
   var box=$('qrBox');
@@ -186,7 +189,7 @@ function render(s){
   else if(s.qr){
     box.style.display='inline-block';
     if(qrUrl!==s.qr){qrUrl=s.qr;drawQr(true)}
-    $('qrTxt').textContent='Scan to pay with any UPI app · స్కాన్ చేసి చెల్లించండి'}
+    $('qrTxt').textContent=(s.split?'Scan to pay '+inr(s.split.upi)+' by UPI':'Scan to pay with any UPI app')+' · స్కాన్ చేసి చెల్లించండి'}
   else{box.style.display='none';qrUrl='';$('qrTxt').textContent='Preparing payment…'}
 }
 function showThanks(amt){
@@ -198,7 +201,7 @@ async function tick(){
     var j=await r.json();$('dot').className='ok';
     if(!j.ok||j.none){if(Date.now()>thanksUntil)show('idle');return}
     var s=j.s||{};
-    setPic(s.pv);
+    setPic(s.pv,s.sh);
     if(s.paid&&s.paid.at){
       if(first)lastPaid=s.paid.at;
       else if(s.paid.at!==lastPaid){lastPaid=s.paid.at;showThanks(s.paid.amt)}}
